@@ -1,0 +1,7 @@
+#!/usr/bin/env python3
+"""Siphon MCP Server wrapper script"""
+import sys
+from siphon.mcp.server import main
+
+if __name__ == "__main__":
+    main()

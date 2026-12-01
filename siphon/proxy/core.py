@@ -5,6 +5,7 @@ import fnmatch
 import threading
 import time
 import uuid
+from datetime import datetime, timezone
 from typing import Any
 
 
@@ -19,11 +20,21 @@ class FlowStore:
         self._scope: list[str] = []
         self._scope_enabled: bool = False
 
+        # Project metadata
+        self._project_name: str = "Untitled Project"
+        self._project_client: str = ""
+        self._project_description: str = ""
+        self._project_created_at: str = datetime.now(tz=timezone.utc).isoformat()
+        self._project_last_modified: str = datetime.now(tz=timezone.utc).isoformat()
+        self._project_file_path: str | None = None
+        self._has_unsaved_changes: bool = False
+
     def add_flow(self, flow: dict[str, Any]) -> None:
         with self._lock:
             flow_id = flow["id"]
             self._flows[flow_id] = flow
             self._flow_order.append(flow_id)
+        self._mark_dirty()
         self._notify({"type": "new_flow", "data": flow})
 
     def update_flow(self, flow_id: str, updates: dict[str, Any]) -> dict[str, Any] | None:
@@ -78,6 +89,7 @@ class FlowStore:
         with self._lock:
             self._flows.clear()
             self._flow_order.clear()
+        self._mark_dirty()
         self._notify({"type": "clear", "data": {}})
 
     def toggle_highlight(self, flow_id: str) -> bool | None:
@@ -102,6 +114,7 @@ class FlowStore:
     def add_evidence(self, evidence: dict[str, Any]) -> None:
         with self._lock:
             self._evidence[evidence["id"]] = evidence
+        self._mark_dirty()
 
     def get_evidence(self, evidence_id: str) -> dict[str, Any] | None:
         with self._lock:
@@ -115,6 +128,7 @@ class FlowStore:
     def set_scope(self, patterns: list[str]) -> None:
         with self._lock:
             self._scope = [p.strip().lower() for p in patterns if p.strip()]
+        self._mark_dirty()
 
     def get_scope(self) -> dict[str, Any]:
         with self._lock:
@@ -204,3 +218,70 @@ class FlowStore:
                     self._subscribers.remove(q)
                 except ValueError:
                     pass
+
+    # --- Project management methods ---
+
+    def get_project_info(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "name": self._project_name,
+                "client": self._project_client,
+                "description": self._project_description,
+                "created_at": self._project_created_at,
+                "last_modified": self._project_last_modified,
+                "file_path": self._project_file_path,
+                "has_unsaved_changes": self._has_unsaved_changes,
+                "flow_count": len(self._flows),
+                "evidence_count": len(self._evidence),
+            }
+
+    def set_project_info(
+        self,
+        name: str | None = None,
+        client: str | None = None,
+        description: str | None = None,
+    ) -> None:
+        with self._lock:
+            if name is not None:
+                self._project_name = name
+            if client is not None:
+                self._project_client = client
+            if description is not None:
+                self._project_description = description
+            self._project_last_modified = datetime.now(tz=timezone.utc).isoformat()
+        self._mark_dirty()
+
+    def new_project(
+        self,
+        name: str = "Untitled Project",
+        client: str = "",
+        description: str = "",
+    ) -> None:
+        with self._lock:
+            self._flows.clear()
+            self._flow_order.clear()
+            self._evidence.clear()
+            self._scope = []
+            self._scope_enabled = False
+            self._project_name = name
+            self._project_client = client
+            self._project_description = description
+            now = datetime.now(tz=timezone.utc).isoformat()
+            self._project_created_at = now
+            self._project_last_modified = now
+            self._project_file_path = None
+            self._has_unsaved_changes = False
+        self._notify({"type": "new_project", "data": {}})
+
+    def set_project_file_path(self, file_path: str | None) -> None:
+        with self._lock:
+            self._project_file_path = file_path
+
+    def _mark_dirty(self) -> None:
+        with self._lock:
+            self._has_unsaved_changes = True
+            self._project_last_modified = datetime.now(tz=timezone.utc).isoformat()
+
+    def mark_clean(self) -> None:
+        with self._lock:
+            self._has_unsaved_changes = False

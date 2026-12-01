@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "siphon": {
+      "command": "./siphon-mcp",
+      "env": {
+        "SIPHON_API_URL": "http://127.0.0.1:9090",
+        "SIPHON_API_TOKEN": "<paste-token-from-siphon-startup-banner>"
+      },
+      "description": "Siphon HTTP intercepting proxy - AI-native alternative to Burp Suite with project management"
+    }
+  }
+}

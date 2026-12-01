@@ -67,6 +67,10 @@ def main() -> None:
     parser.add_argument("--api-token", default=None, help="API auth token (default: auto-generated)")
     parser.add_argument("--no-auth", action="store_true", help="Disable API authentication (NOT recommended)")
     parser.add_argument("--no-sandbox", action="store_true", help="Disable Chrome sandbox in built-in browser (only for Docker/root)")
+    parser.add_argument("--upstream-proxy", default=None, metavar="HOST:PORT",
+                        help="Forward all proxied traffic through an upstream HTTP proxy "
+                             "(e.g. 127.0.0.1:8080 for Burp Suite). Use when another tool must "
+                             "remain the system of record for logging/audit.")
     args = parser.parse_args()
 
     if args.no_auth:
@@ -138,6 +142,12 @@ def main() -> None:
 
     async def run_proxy() -> None:
         opts = Options(listen_host=args.host, listen_port=args.proxy_port)
+        if args.upstream_proxy:
+            up = args.upstream_proxy
+            if "://" not in up:
+                up = f"http://{up}"
+            # An upstream proxy that intercepts TLS presents its own CA, so don't verify it.
+            opts.update(mode=[f"upstream:{up}"], ssl_insecure=True)
         master = DumpMaster(opts, with_termlog=args.verbose, with_dumper=args.verbose)
         master.addons.add(SiphonAddon(flow_store, logger=logger))
         await master.run()

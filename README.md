@@ -21,8 +21,10 @@ Siphon is an open-source alternative to Burp Suite designed to work seamlessly w
 - **Target scope** — glob pattern filtering, expandable site map tree
 - **Export** — HAR, Burp XML, JSON, Markdown report, PDF report
 - **Import** — Burp Suite XML import
-- **Project save/load** — save full state (flows, evidence, scope, beacon) as `.siphon` files
+- **Project management** — create named projects with client/description metadata, automatic save with engagement separation
+- **Project save/load** — save full state (flows, evidence, scope, beacon, metadata) as `.siphon` files
 - **Traffic logging** — JSONL append-only logs with session management
+- **Unsaved changes tracking** — visual indicator when project has unsaved modifications
 - **Real-time updates** — WebSocket-powered live flow streaming
 - **API authentication** — auto-generated Bearer tokens, seamless UI injection
 - **Security hardened** — CORS locked to localhost, Host header validation, DNS rebinding protection
@@ -129,14 +131,18 @@ The UI shows payload URLs with copy buttons and example payloads (SSRF, blind XS
 By default the Beacon listens on localhost, which won't receive callbacks from external targets. To make it reachable:
 
 ```bash
-# Option 1: Auto-start ngrok (easiest — free tier works)
+# Option 1: Auto-start ngrok (easiest — requires free ngrok account)
+# 1. Sign up at https://dashboard.ngrok.com/signup (free)
+# 2. Get auth token: https://dashboard.ngrok.com/get-started/your-authtoken
+# 3. Configure: ngrok config add-authtoken <YOUR_TOKEN>
+# 4. Run:
 siphon --beacon-ngrok
 
-# Option 2: Manual ngrok
-ngrok http 7070
-siphon --beacon-url https://abc123.ngrok.io
+# Option 2: Manual ngrok (same account requirement)
+ngrok http 7070  # Terminal 1
+siphon --beacon-url https://abc123.ngrok-free.app  # Terminal 2
 
-# Option 3: VPS / public IP
+# Option 3: VPS / public IP (no third-party required)
 siphon --beacon-host 0.0.0.0 --beacon-url http://your-vps:7070
 ```
 
@@ -146,13 +152,25 @@ Siphon includes a native MCP server with 41 tools that give AI assistants full c
 
 ### Configure with Claude Code
 
-Add to your MCP settings:
+A template MCP configuration is included in the repository:
+
+1. Copy the template: `cp .mcp.json.example .mcp.json`
+2. Start siphon: `siphon`
+3. Copy the API token from the startup banner
+4. Edit `.mcp.json` and replace `<paste-token-from-siphon-startup-banner>` with the token
+5. Start Claude Code from the siphon directory — the MCP server loads automatically
+
+The `.mcp.json` file is gitignored to protect your API token.
+
+**Global Installation** (optional):
+
+Add to `~/.claude/.mcp.json` for access from any directory:
 
 ```json
 {
   "mcpServers": {
     "siphon": {
-      "command": "siphon-mcp",
+      "command": "/absolute/path/to/siphon/siphon-mcp",
       "env": {
         "SIPHON_API_URL": "http://127.0.0.1:9090",
         "SIPHON_API_TOKEN": "<token from startup banner>"
@@ -320,6 +338,9 @@ All `/api/` endpoints require a Bearer token (auto-injected into the UI, printed
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
+| GET | `/api/project/info` | Get current project metadata |
+| PUT | `/api/project/info` | Update project metadata (name, client, description) |
+| POST | `/api/project/new` | Create new project (clears current data) |
 | GET | `/api/project/save` | Save project (.siphon file) |
 | POST | `/api/project/load` | Load project (replaces state) |
 | POST | `/api/project/merge` | Merge project (additive) |

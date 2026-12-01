@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import json
+import os
 import secrets
 import time
 import uuid
@@ -53,6 +54,18 @@ class ScopeBody(BaseModel):
 
 
 class BeaconTokenBody(BaseModel):
+    description: str = ""
+
+
+class ProjectInfoBody(BaseModel):
+    name: str | None = None
+    client: str | None = None
+    description: str | None = None
+
+
+class NewProjectBody(BaseModel):
+    name: str = "Untitled Project"
+    client: str = ""
     description: str = ""
 
 
@@ -503,13 +516,39 @@ def create_app(
 
     # --- Project save/load endpoints ---
 
+    @app.get("/api/project/info")
+    def get_project_info() -> JSONResponse:
+        return JSONResponse(flow_store.get_project_info())
+
+    @app.put("/api/project/info")
+    def update_project_info(body: ProjectInfoBody) -> JSONResponse:
+        flow_store.set_project_info(
+            name=body.name,
+            client=body.client,
+            description=body.description,
+        )
+        return JSONResponse(flow_store.get_project_info())
+
+    @app.post("/api/project/new")
+    def create_new_project(body: NewProjectBody) -> JSONResponse:
+        flow_store.new_project(
+            name=body.name,
+            client=body.client,
+            description=body.description,
+        )
+        return JSONResponse(flow_store.get_project_info())
+
     @app.get("/api/project/save")
     def project_save() -> Response:
         project_json = save_project(flow_store, beacon_store)
+        project_info = flow_store.get_project_info()
+        filename = project_info["name"].replace(" ", "_").lower()
+        if not filename or filename == "untitled_project":
+            filename = "project"
         return Response(
             content=project_json,
             media_type="application/json",
-            headers={"Content-Disposition": "attachment; filename=project.siphon"},
+            headers={"Content-Disposition": f"attachment; filename={filename}.siphon"},
         )
 
     @app.post("/api/project/load")
@@ -722,7 +761,13 @@ async def _send_http_request(
     store.add_flow(flow_data)
 
     try:
-        async with httpx.AsyncClient(verify=False, timeout=30.0) as client:
+        # Route through the upstream proxy when one is configured, so that tool-issued
+        # requests appear in the upstream's log alongside browser/proxy traffic. Without
+        # this, send_request/replay_request bypass the upstream entirely and are unlogged.
+        _upstream = os.environ.get("SIPHON_UPSTREAM_PROXY") or None
+        if _upstream and "://" not in _upstream:
+            _upstream = f"http://{_upstream}"
+        async with httpx.AsyncClient(verify=False, timeout=30.0, proxy=_upstream) as client:
             resp = await client.request(
                 method=method,
                 url=url,

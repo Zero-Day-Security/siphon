@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
-import { Shield, History, Crosshair, Repeat, Code, Camera, Radio, Globe, Wifi, WifiOff, Save, FolderOpen } from 'lucide-react'
+import { Shield, History, Crosshair, Repeat, Code, Camera, Radio, Globe, Wifi, WifiOff, Save, FolderOpen, FilePlus } from 'lucide-react'
 import type { Flow } from './types'
 import { fetchFlows, useFlowStream, authedFetch } from './api'
 import type { FlowEvent } from './api'
@@ -11,6 +11,19 @@ import TargetScope from './components/TargetScope'
 import EvidencePanel from './components/EvidencePanel'
 import BeaconPanel from './components/BeaconPanel'
 import BrowserPanel from './components/BrowserPanel'
+import NewProjectModal from './components/NewProjectModal'
+
+interface ProjectInfo {
+  name: string
+  client: string
+  description: string
+  created_at: string
+  last_modified: string
+  file_path: string | null
+  has_unsaved_changes: boolean
+  flow_count: number
+  evidence_count: number
+}
 
 type Tab = 'history' | 'target' | 'repeater' | 'decoder' | 'evidence' | 'beacon' | 'browser'
 
@@ -30,11 +43,24 @@ export default function App() {
   const [selectedFlow, setSelectedFlow] = useState<Flow | null>(null)
   const [repeaterFlow, setRepeaterFlow] = useState<Flow | null>(null)
   const repeaterKeyRef = useRef(0)
+  const [projectInfo, setProjectInfo] = useState<ProjectInfo | null>(null)
+  const [showNewProjectModal, setShowNewProjectModal] = useState(false)
+
+  const fetchProjectInfo = async () => {
+    try {
+      const res = await authedFetch('/project/info')
+      if (res.ok) {
+        const info = await res.json()
+        setProjectInfo(info)
+      }
+    } catch { /* ignore */ }
+  }
 
   useEffect(() => {
     fetchFlows().then((data) => {
       setFlows(data.reverse())
     }).catch(() => {})
+    fetchProjectInfo()
   }, [])
 
   const handleFlowEvent = useCallback((event: FlowEvent) => {
@@ -70,6 +96,22 @@ export default function App() {
 
   const projectInputRef = useRef<HTMLInputElement>(null)
 
+  const handleNewProject = async (name: string, client: string, description: string) => {
+    try {
+      const res = await authedFetch('/project/new', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, client, description }),
+      })
+      if (res.ok) {
+        await fetchProjectInfo()
+        const data = await fetchFlows()
+        setFlows(data.reverse())
+        setSelectedFlow(null)
+      }
+    } catch { /* ignore */ }
+  }
+
   const handleSaveProject = async () => {
     try {
       const res = await authedFetch('/project/save')
@@ -78,9 +120,15 @@ export default function App() {
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `siphon_project_${new Date().toISOString().slice(0, 10)}.siphon`
+
+      const filename = projectInfo?.name ?
+        projectInfo.name.replace(/[^a-z0-9]/gi, '_').toLowerCase() :
+        'siphon_project_' + new Date().toISOString().slice(0, 10)
+
+      a.download = `${filename}.siphon`
       a.click()
       URL.revokeObjectURL(url)
+      await fetchProjectInfo()
     } catch { /* ignore */ }
   }
 
@@ -96,6 +144,7 @@ export default function App() {
       })
       const stats = await res.json()
       alert(`Project loaded: ${stats.flows} flows, ${stats.evidence} evidence, ${stats.beacon_tokens} beacon tokens`)
+      await fetchProjectInfo()
       const data = await fetchFlows()
       setFlows(data.reverse())
       setSelectedFlow(null)
@@ -112,6 +161,12 @@ export default function App() {
           <div className="flex items-center gap-2">
             <Shield size={20} className="text-blue-500" />
             <h1 className="text-base font-bold text-[#e6edf3] tracking-tight">Siphon</h1>
+            {projectInfo && (
+              <span className="text-xs text-[#8b949e] ml-1">
+                — {projectInfo.name}
+                {projectInfo.has_unsaved_changes && <span className="text-yellow-500 ml-1">●</span>}
+              </span>
+            )}
           </div>
           <nav className="flex items-center gap-1 ml-6">
             {TABS.map(({ id, label, icon: Icon }) => (
@@ -131,6 +186,13 @@ export default function App() {
           </nav>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => setShowNewProjectModal(true)}
+            className="flex items-center gap-1 px-2 py-1 rounded text-xs text-[#8b949e] hover:text-purple-400 hover:bg-purple-500/10 transition-colors"
+            title="New Project"
+          >
+            <FilePlus size={13} /> New
+          </button>
           <button
             onClick={handleSaveProject}
             className="flex items-center gap-1 px-2 py-1 rounded text-xs text-[#8b949e] hover:text-blue-400 hover:bg-blue-500/10 transition-colors"
@@ -206,6 +268,13 @@ export default function App() {
           <BrowserPanel />
         )}
       </main>
+
+      <NewProjectModal
+        isOpen={showNewProjectModal}
+        onClose={() => setShowNewProjectModal(false)}
+        onConfirm={handleNewProject}
+        hasUnsavedChanges={projectInfo?.has_unsaved_changes || false}
+      />
     </div>
   )
 }

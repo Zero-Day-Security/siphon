@@ -11,6 +11,7 @@ siphon_logs/
 .env
 .env.*
 *.siphon
+.mcp.json
 .claude/
 .vscode/
 .idea/
