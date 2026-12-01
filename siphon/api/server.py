@@ -722,7 +722,12 @@ def create_app(
 
             @app.get("/", response_class=HTMLResponse)
             def serve_index() -> HTMLResponse:
-                return HTMLResponse(_injected_html)
+                # Never cache: this HTML carries the current API token, so a
+                # cached copy from a prior run would inject a stale token.
+                return HTMLResponse(
+                    _injected_html,
+                    headers={"Cache-Control": "no-store, must-revalidate"},
+                )
 
         app.mount("/", StaticFiles(directory=str(ui_dist), html=True), name="ui")
 

@@ -24,11 +24,23 @@ export function authedFetch(path: string, opts?: RequestInit): Promise<Response>
     headers: { ...authHeaders(), ...(opts?.headers || {}) },
   }).then(async (res) => {
     if (res.status === 401) {
+      // Usually a stale token from a previous Siphon run. The server injects
+      // the current token into the (no-store) index HTML, so reload once to
+      // pick it up automatically before falling back to a manual prompt.
+      if (!sessionStorage.getItem('siphon_reauth_tried')) {
+        sessionStorage.setItem('siphon_reauth_tried', '1')
+        localStorage.removeItem('siphon_api_token')
+        window.location.reload()
+        return res
+      }
       const newToken = prompt('Siphon API Token required.\nCopy from the terminal where Siphon is running:')
       if (newToken) {
         setApiToken(newToken.trim())
         return authedFetch(path, opts)
       }
+    } else if (res.ok) {
+      // Token works — reset the guard so a future stale token can self-heal.
+      sessionStorage.removeItem('siphon_reauth_tried')
     }
     return res
   })
