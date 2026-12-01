@@ -536,6 +536,8 @@ def create_app(
             client=body.client,
             description=body.description,
         )
+        if beacon_store:
+            beacon_store.clear()
         return JSONResponse(flow_store.get_project_info())
 
     @app.get("/api/project/save")
