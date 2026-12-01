@@ -1,5 +1,7 @@
+import fnmatch
 import os
 import json
+from typing import Any
 
 import httpx
 from mcp.server.fastmcp import FastMCP
@@ -52,6 +54,56 @@ def _truncate(body: str, limit: int = MAX_BODY_SIZE) -> str:
     return body[:limit] + f"\n... (truncated, {len(body) - limit} bytes omitted)"
 
 
+# --- LLM02: opt-in auth redaction (off by default; web UI always shows full) ---
+REDACT_AUTH = os.environ.get("SIPHON_REDACT_AUTH", "").strip().lower() in ("1", "true", "yes", "on")
+
+_SENSITIVE_HEADERS = {
+    "authorization", "proxy-authorization", "cookie", "set-cookie",
+    "x-api-key", "x-auth-token", "x-csrf-token", "x-session-token",
+}
+
+
+def _redact_value(value: Any) -> str:
+    v = str(value)
+    if len(v) <= 8:
+        return "[redacted]"
+    return f"{v[:4]}…[redacted {len(v)} chars]"
+
+
+def _maybe_redact(name: str, value: Any) -> str:
+    if REDACT_AUTH and name.lower() in _SENSITIVE_HEADERS:
+        return _redact_value(value)
+    return str(value)
+
+
+# --- LLM06: scope warning for send/replay (warn, never block) ---
+def _scope_warning(url: str) -> str | None:
+    """If scope is enabled and the URL host is out of scope, return a safety
+    notice. The request is NOT blocked — this only surfaces a signal to the
+    model and operator (the moment SSRF/pivot mistakes tend to happen)."""
+    from urllib.parse import urlparse
+    try:
+        host = (urlparse(url).hostname or "").lower()
+    except Exception:
+        return None
+    if not host:
+        return None
+    try:
+        scope = _api("GET", "/api/scope").json()
+    except Exception:
+        return None
+    if not scope.get("enabled"):
+        return None
+    patterns = scope.get("patterns", [])
+    if patterns and not any(fnmatch.fnmatch(host, p) for p in patterns):
+        return (
+            f"[SAFETY] Target {host} is OUTSIDE the configured scope "
+            f"({', '.join(patterns)}). Request was still sent. "
+            f"Stop if this was unexpected."
+        )
+    return None
+
+
 def _format_flow_table(flows: list[dict]) -> str:
     if not flows:
         return "No flows found."
@@ -76,8 +128,8 @@ def _format_headers(headers: dict | list | None) -> str:
     if not headers:
         return "(none)"
     if isinstance(headers, list):
-        return "\n".join(f"  {h[0]}: {h[1]}" for h in headers)
-    return "\n".join(f"  {k}: {v}" for k, v in headers.items())
+        return "\n".join(f"  {h[0]}: {_maybe_redact(h[0], h[1])}" for h in headers)
+    return "\n".join(f"  {k}: {_maybe_redact(k, v)}" for k, v in headers.items())
 
 
 def _format_body(body: str | None, content_type: str | None) -> str:
@@ -215,6 +267,9 @@ def send_request(
             r.get("response_content_type"),
         )),
     ]
+    warn = _scope_warning(url)
+    if warn:
+        parts.insert(0, warn + "\n")
     return "\n".join(parts)
 
 
@@ -232,6 +287,9 @@ def replay_request(flow_id: str) -> str:
         f"Status: {r.get('status_code', '?')}",
         f"Duration: {r.get('duration_ms', '-')}ms",
     ]
+    warn = _scope_warning(r.get("url", ""))
+    if warn:
+        parts.insert(0, warn + "\n")
     return "\n".join(parts)
 
 
@@ -932,7 +990,8 @@ def browser_extract_auth() -> str:
         "expression": "document.cookie"
     })
     cookies = cookie_resp.json().get("result", "")
-    parts.append(f"Cookies:\n  {cookies or '(none)'}\n")
+    cookies_out = _redact_value(cookies) if (REDACT_AUTH and cookies) else (cookies or "(none)")
+    parts.append(f"Cookies:\n  {cookies_out}\n")
 
     storage_resp = _api("POST", "/api/browser/evaluate", json={
         "expression": """
@@ -960,7 +1019,8 @@ def browser_extract_auth() -> str:
     if storage_data:
         parts.append("Auth-related localStorage:")
         for k, v in storage_data.items():
-            parts.append(f"  {k}: {str(v)[:200]}")
+            val = _redact_value(v) if REDACT_AUTH else str(v)[:200]
+            parts.append(f"  {k}: {val}")
     else:
         parts.append("No auth tokens found in localStorage.")
 
