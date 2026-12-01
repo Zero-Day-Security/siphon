@@ -101,7 +101,7 @@ class _AuthMiddleware(BaseHTTPMiddleware):
             host_base = host_header.split("]")[0] + "]"
         else:
             host_base = host_header.split(":")[0] if host_header else ""
-        if host_base and host_base not in ALLOWED_HOSTS:
+        if host_base not in ALLOWED_HOSTS:
             return JSONResponse(
                 {"error": "Forbidden: invalid Host header"},
                 status_code=403,

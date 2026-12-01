@@ -96,8 +96,20 @@ export default function EvidencePanel() {
   }
 
   const openHtml = (ev: Evidence) => {
+    // All values below originate from the target application and are UNTRUSTED.
+    // The blob: document runs in this app's origin, so unescaped interpolation
+    // would be stored XSS able to read the API token from localStorage.
+    const esc = (s: unknown): string =>
+      String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;')
+    const fmtHeaders = (h: Record<string, string> | null | undefined) =>
+      h ? Object.entries(h).map(([k, v]) => `${esc(k)}: ${esc(v)}`).join('\n') : 'None'
     const html = `<!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Evidence: ${ev.method} ${ev.url}</title>
+<html><head><meta charset="utf-8"><title>Evidence: ${esc(ev.method)} ${esc(ev.url)}</title>
 <style>
 body { font-family: -apple-system, system-ui, sans-serif; background: #0d1117; color: #e6edf3; padding: 24px; margin: 0; }
 .card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 20px; max-width: 900px; margin: 0 auto; }
@@ -112,18 +124,18 @@ pre { background: #0d1117; border: 1px solid #30363d; border-radius: 6px; paddin
 </style></head><body>
 <div class="card">
 <div class="header">
-  <span class="method">${ev.method}</span>
-  <span class="url">${ev.url}</span>
-  <span class="status">${ev.status_code || '---'}</span>
+  <span class="method">${esc(ev.method)}</span>
+  <span class="url">${esc(ev.url)}</span>
+  <span class="status">${esc(ev.status_code || '---')}</span>
 </div>
-<div class="meta">Captured: ${formatTimestamp(ev.timestamp)}</div>
-${ev.notes ? `<div class="notes"><strong>Notes:</strong> ${ev.notes}</div>` : ''}
+<div class="meta">Captured: ${esc(formatTimestamp(ev.timestamp))}</div>
+${ev.notes ? `<div class="notes"><strong>Notes:</strong> ${esc(ev.notes)}</div>` : ''}
 <h3>Request Headers</h3>
-<pre>${ev.request_headers ? Object.entries(ev.request_headers).map(([k, v]) => `${k}: ${v}`).join('\n') : 'None'}</pre>
-${ev.request_body ? `<h3>Request Body</h3><pre>${ev.request_body.replace(/</g, '&lt;')}</pre>` : ''}
+<pre>${fmtHeaders(ev.request_headers)}</pre>
+${ev.request_body ? `<h3>Request Body</h3><pre>${esc(ev.request_body)}</pre>` : ''}
 <h3>Response Headers</h3>
-<pre>${ev.response_headers ? Object.entries(ev.response_headers).map(([k, v]) => `${k}: ${v}`).join('\n') : 'None'}</pre>
-${ev.response_body ? `<h3>Response Body</h3><pre>${ev.response_body.replace(/</g, '&lt;')}</pre>` : ''}
+<pre>${fmtHeaders(ev.response_headers)}</pre>
+${ev.response_body ? `<h3>Response Body</h3><pre>${esc(ev.response_body)}</pre>` : ''}
 </div></body></html>`
     const blob = new Blob([html], { type: 'text/html' })
     window.open(URL.createObjectURL(blob))
