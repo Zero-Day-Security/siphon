@@ -1,11 +1,13 @@
-import { useState, useEffect } from 'react'
-import { Camera, ExternalLink, Download, Image, FileText, File } from 'lucide-react'
+import { useState, useEffect, useMemo } from 'react'
+import { Camera, ExternalLink, Download, Image, FileText, File, Search, Trash2 } from 'lucide-react'
 import type { Evidence } from '../types'
-import { fetchEvidence, downloadReportMarkdown, downloadReportPdf, authedFetch } from '../api'
+import { fetchEvidence, downloadReportMarkdown, downloadReportPdf, authedFetch, clearEvidence, deleteEvidence } from '../api'
 import MethodBadge from './MethodBadge'
 import StatusBadge from './StatusBadge'
 import HeadersTable from './HeadersTable'
 import BodyViewer from './BodyViewer'
+
+const METHODS = ['ALL', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD']
 
 function formatTimestamp(ts: number): string {
   return new Date(ts * 1000).toLocaleString()
@@ -17,6 +19,9 @@ export default function EvidencePanel() {
   const [detailTab, setDetailTab] = useState<'screenshot' | 'request' | 'response'>('screenshot')
   const [screenshotUrl, setScreenshotUrl] = useState<string | null>(null)
   const [screenshotLoading, setScreenshotLoading] = useState(false)
+  const [search, setSearch] = useState('')
+  const [methodFilter, setMethodFilter] = useState('ALL')
+  const [statusFilter, setStatusFilter] = useState('')
 
   useEffect(() => {
     fetchEvidence().then(setEvidence).catch(() => {})
@@ -25,6 +30,42 @@ export default function EvidencePanel() {
   const refresh = async () => {
     const list = await fetchEvidence()
     setEvidence(list)
+  }
+
+  const filtered = useMemo(() => {
+    return evidence.filter((ev) => {
+      if (methodFilter !== 'ALL' && ev.method.toUpperCase() !== methodFilter) return false
+      if (statusFilter) {
+        const code = ev.status_code?.toString() || ''
+        if (!code.startsWith(statusFilter)) return false
+      }
+      if (search) {
+        const q = search.toLowerCase()
+        return (
+          ev.url.toLowerCase().includes(q) ||
+          (ev.notes || '').toLowerCase().includes(q)
+        )
+      }
+      return true
+    })
+  }, [evidence, search, methodFilter, statusFilter])
+
+  const handleClearAll = async () => {
+    if (!confirm('Clear all captured evidence? This cannot be undone.')) return
+    await clearEvidence()
+    setSelected(null)
+    setScreenshotUrl(null)
+    await refresh()
+  }
+
+  const handleDelete = async (ev: Evidence, e: React.MouseEvent) => {
+    e.stopPropagation()
+    await deleteEvidence(ev.id)
+    if (selected?.id === ev.id) {
+      setSelected(null)
+      setScreenshotUrl(null)
+    }
+    await refresh()
   }
 
   const loadScreenshot = async (ev: Evidence) => {
@@ -95,7 +136,9 @@ ${ev.response_body ? `<h3>Response Body</h3><pre>${ev.response_body.replace(/</g
           <div className="flex items-center gap-2">
             <Camera size={14} className="text-[#8b949e]" />
             <span className="text-sm font-medium text-[#e6edf3]">Evidence</span>
-            <span className="text-xs text-[#484f58]">{evidence.length}</span>
+            <span className="text-xs text-[#484f58]">
+              {filtered.length === evidence.length ? evidence.length : `${filtered.length}/${evidence.length}`}
+            </span>
           </div>
           <button
             onClick={downloadReportMarkdown}
@@ -117,18 +160,62 @@ ${ev.response_body ? `<h3>Response Body</h3><pre>${ev.response_body.replace(/</g
           >
             Refresh
           </button>
+          <button
+            onClick={handleClearAll}
+            disabled={evidence.length === 0}
+            className="p-1 rounded text-[#484f58] hover:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-40 disabled:hover:text-[#484f58] disabled:hover:bg-transparent"
+            title="Clear all evidence"
+          >
+            <Trash2 size={13} />
+          </button>
+        </div>
+        <div className="flex items-center gap-1.5 px-2 py-1.5 border-b border-[#30363d] bg-[#0d1117]">
+          <div className="relative flex-1">
+            <Search size={12} className="absolute left-2 top-1/2 -translate-y-1/2 text-[#484f58]" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filter by URL or notes..."
+              className="w-full pl-7 pr-2 py-1 bg-[#21262d] border border-[#30363d] rounded text-xs text-[#e6edf3] placeholder-[#484f58] focus:border-blue-500 focus:outline-none transition-colors"
+            />
+          </div>
+          <select
+            value={methodFilter}
+            onChange={(e) => setMethodFilter(e.target.value)}
+            className="px-1.5 py-1 bg-[#21262d] border border-[#30363d] rounded text-xs text-[#e6edf3] focus:border-blue-500 focus:outline-none transition-colors"
+          >
+            {METHODS.map((m) => (
+              <option key={m} value={m}>{m}</option>
+            ))}
+          </select>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="px-1.5 py-1 bg-[#21262d] border border-[#30363d] rounded text-xs text-[#e6edf3] focus:border-blue-500 focus:outline-none transition-colors"
+          >
+            <option value="">All</option>
+            <option value="2">2xx</option>
+            <option value="3">3xx</option>
+            <option value="4">4xx</option>
+            <option value="5">5xx</option>
+          </select>
         </div>
         <div className="flex-1 overflow-auto">
           {evidence.length === 0 ? (
             <p className="text-[#484f58] text-sm italic p-4 text-center">
               No evidence captured yet. Use the Evidence button on a flow to capture it.
             </p>
+          ) : filtered.length === 0 ? (
+            <p className="text-[#484f58] text-sm italic p-4 text-center">
+              No evidence matches the current filters.
+            </p>
           ) : (
-            evidence.map((ev) => (
+            filtered.map((ev) => (
               <div
                 key={ev.id}
                 onClick={() => { setSelected(ev); setDetailTab('screenshot'); loadScreenshot(ev) }}
-                className={`px-3 py-2.5 border-b border-[#21262d] cursor-pointer transition-colors ${
+                className={`group px-3 py-2.5 border-b border-[#21262d] cursor-pointer transition-colors ${
                   selected?.id === ev.id ? 'bg-blue-500/10' : 'hover:bg-[#161b22]'
                 }`}
               >
@@ -136,6 +223,13 @@ ${ev.response_body ? `<h3>Response Body</h3><pre>${ev.response_body.replace(/</g
                   <MethodBadge method={ev.method} />
                   <StatusBadge code={ev.status_code} />
                   <span className="text-xs text-[#484f58] ml-auto">{formatTimestamp(ev.timestamp)}</span>
+                  <button
+                    onClick={(e) => handleDelete(ev, e)}
+                    className="p-0.5 rounded text-[#484f58] opacity-0 group-hover:opacity-100 hover:text-red-400 hover:bg-red-500/10 transition-all"
+                    title="Delete evidence"
+                  >
+                    <Trash2 size={12} />
+                  </button>
                 </div>
                 <p className="text-xs font-mono text-[#8b949e] truncate">{ev.url}</p>
                 {ev.notes && (

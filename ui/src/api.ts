@@ -96,6 +96,14 @@ export async function fetchEvidence(): Promise<Evidence[]> {
   return request<Evidence[]>('/evidence')
 }
 
+export async function clearEvidence(): Promise<void> {
+  await authedFetch('/evidence', { method: 'DELETE' })
+}
+
+export async function deleteEvidence(id: string): Promise<void> {
+  await authedFetch(`/evidence/${id}`, { method: 'DELETE' })
+}
+
 export async function clearFlows(): Promise<void> {
   await authedFetch('/flows', { method: 'DELETE' })
 }

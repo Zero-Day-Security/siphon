@@ -125,6 +125,23 @@ class FlowStore:
         with self._lock:
             return [dict(e) for e in reversed(self._evidence.values())]
 
+    def delete_evidence(self, evidence_id: str) -> str | None:
+        with self._lock:
+            ev = self._evidence.pop(evidence_id, None)
+            if not ev:
+                return None
+            flow_id = ev.get("flow_id", "")
+        self._mark_dirty()
+        return flow_id
+
+    def clear_evidence(self) -> None:
+        with self._lock:
+            self._evidence.clear()
+            for flow in self._flows.values():
+                if flow.get("evidence_captured"):
+                    flow["evidence_captured"] = False
+        self._mark_dirty()
+
     def set_scope(self, patterns: list[str]) -> None:
         with self._lock:
             self._scope = [p.strip().lower() for p in patterns if p.strip()]

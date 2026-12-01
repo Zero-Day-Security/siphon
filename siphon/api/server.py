@@ -226,12 +226,26 @@ def create_app(
     def list_evidence() -> list[dict[str, Any]]:
         return flow_store.list_evidence()
 
+    @app.delete("/api/evidence")
+    def clear_evidence() -> JSONResponse:
+        flow_store.clear_evidence()
+        return JSONResponse({"status": "cleared"})
+
     @app.get("/api/evidence/{evidence_id}")
     def get_evidence(evidence_id: str) -> JSONResponse:
         ev = flow_store.get_evidence(evidence_id)
         if not ev:
             return JSONResponse({"error": "Evidence not found"}, status_code=404)
         return JSONResponse(ev)
+
+    @app.delete("/api/evidence/{evidence_id}")
+    def delete_evidence(evidence_id: str) -> JSONResponse:
+        flow_id = flow_store.delete_evidence(evidence_id)
+        if flow_id is None:
+            return JSONResponse({"error": "Evidence not found"}, status_code=404)
+        if flow_id:
+            flow_store.update_flow(flow_id, {"evidence_captured": False})
+        return JSONResponse({"status": "deleted"})
 
     @app.get("/api/evidence/{evidence_id}/html")
     def get_evidence_html(evidence_id: str) -> HTMLResponse:

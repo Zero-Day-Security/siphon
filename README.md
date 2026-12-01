@@ -319,7 +319,9 @@ All `/api/` endpoints require a Bearer token (auto-injected into the UI, printed
 |--------|----------|-------------|
 | POST | `/api/flows/{id}/evidence` | Capture evidence |
 | GET | `/api/evidence` | List evidence |
+| DELETE | `/api/evidence` | Clear all evidence |
 | GET | `/api/evidence/{id}` | Get evidence details |
+| DELETE | `/api/evidence/{id}` | Delete a single evidence item |
 | GET | `/api/evidence/{id}/html` | Get HTML evidence card |
 | GET | `/api/evidence/{id}/png` | Get PNG screenshot |
 
