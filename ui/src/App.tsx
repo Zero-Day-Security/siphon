@@ -64,14 +64,22 @@ export default function App() {
   }, [])
 
   const handleFlowEvent = useCallback((event: FlowEvent) => {
+    if (event.type === 'clear') {
+      setFlows([])
+      setSelectedFlow(null)
+      fetchProjectInfo()
+      return
+    }
+    const flow = event.flow
+    if (!flow) return
     setFlows((prev) => {
       if (event.type === 'new') {
-        return [event.flow, ...prev]
+        return [flow, ...prev]
       }
-      return prev.map((f) => (f.id === event.flow.id ? event.flow : f))
+      return prev.map((f) => (f.id === flow.id ? flow : f))
     })
     setSelectedFlow((prev) => {
-      if (prev && prev.id === event.flow.id) return event.flow
+      if (prev && prev.id === flow.id) return flow
       return prev
     })
   }, [])

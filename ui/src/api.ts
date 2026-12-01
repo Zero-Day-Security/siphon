@@ -236,8 +236,8 @@ export async function importBurpXml(xmlContent: string): Promise<{ imported: num
 }
 
 export interface FlowEvent {
-  type: 'new' | 'update'
-  flow: Flow
+  type: 'new' | 'update' | 'clear'
+  flow: Flow | null
 }
 
 export function useFlowStream(onEvent: (event: FlowEvent) => void) {
@@ -258,11 +258,10 @@ export function useFlowStream(onEvent: (event: FlowEvent) => void) {
     ws.onmessage = (e) => {
       try {
         const raw = JSON.parse(e.data)
-        const mapped: FlowEvent = {
-          type: raw.type === 'new_flow' ? 'new' : 'update',
-          flow: raw.data,
-        }
-        callbackRef.current(mapped)
+        let type: FlowEvent['type'] = 'update'
+        if (raw.type === 'new_flow') type = 'new'
+        else if (raw.type === 'clear' || raw.type === 'new_project') type = 'clear'
+        callbackRef.current({ type, flow: raw.data })
       } catch {
         // ignore malformed messages
       }
