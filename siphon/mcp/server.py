@@ -67,8 +67,9 @@ def _format_flow_table(flows: list[dict]) -> str:
         if len(url) > 80:
             url = url[:77] + "..."
         lines.append(f"{fid:<36}  {method:<7}  {status:<6}  {dur_str:<10}  {url}")
-    lines.append(f"\n{len(flows)} flow(s)")
-    return "\n".join(lines)
+    # URLs are target-influenced (redirects, links, reflected params) and can
+    # carry prompt-injection text, so fence the whole table as untrusted.
+    return _fence("proxy_history", "\n".join(lines)) + f"\n\n{len(flows)} flow(s)"
 
 
 def _format_headers(headers: dict | list | None) -> str:
@@ -615,19 +616,22 @@ def export_traffic_markdown(
     if not flows:
         return "No flows to export."
 
-    lines = [f"# Siphon Traffic Export\n", f"**Flows:** {len(flows)}\n"]
-    lines.append("| # | Method | URL | Status | Duration |")
-    lines.append("|---|--------|-----|--------|----------|")
+    table = ["| # | Method | URL | Status | Duration |",
+             "|---|--------|-----|--------|----------|"]
     for i, f in enumerate(flows, 1):
         m = f.get("method", "?")
         url = f.get("url", "?")
         if len(url) > 80:
             url = url[:77] + "..."
+        # Neutralize pipes/newlines so a crafted URL can't forge table rows.
+        url = url.replace("|", "\\|").replace("\n", " ").replace("\r", " ")
         s = f.get("status_code") or "—"
         d = f.get("duration_ms")
         d_str = f"{d:.0f}ms" if d else "—"
-        lines.append(f"| {i} | `{m}` | `{url}` | {s} | {d_str} |")
-    return "\n".join(lines)
+        table.append(f"| {i} | `{m}` | `{url}` | {s} | {d_str} |")
+    # The table embeds target-influenced URLs, so fence it as untrusted.
+    header = f"# Siphon Traffic Export\n\n**Flows:** {len(flows)}\n"
+    return header + "\n" + _fence("traffic_export", "\n".join(table))
 
 
 @mcp.tool()
