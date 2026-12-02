@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "siphon"
-version = "0.1.0"
+version = "0.2.0"
 description = "AI-native HTTP intercepting proxy with MCP integration, evidence capture, and built-in browser"
 readme = "README.md"
 license = {text = "MIT"}
